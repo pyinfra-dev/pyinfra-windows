@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "pyinfra>3.5", # 3.5.1 introduces packaging support for winget
-    "pywinrm>=0.5"
+    "pywinrm>=0.5",
+    "pypsrp==0.10.0",
 ]
 
 [dependency-groups]
@@ -23,3 +24,4 @@ packages = ["src/pyinfra_windows"]
 
 [project.entry-points."pyinfra.connectors"]
 winrm = "pyinfra_windows.connectors.winrm:WinRMConnector"
+psrp = "pyinfra_windows.connectors.psrp:PSRPConnector"
