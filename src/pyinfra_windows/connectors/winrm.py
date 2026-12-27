@@ -40,7 +40,6 @@ from typing import TYPE_CHECKING
 import base64
 import ntpath
 
-import click
 from typing_extensions import TypedDict, Unpack
 
 from pyinfra import logger
@@ -50,7 +49,7 @@ from pyinfra.api.util import get_file_io, memoize, sha1_hash
 from pyinfra.connectors.base import BaseConnector, DataMeta
 from pyinfra.connectors.util import read_output_buffers
 from .pyinfrawinrmsession import PyinfraWinrmSession
-from .util import make_win_command
+from .util import echo, get_raw_command, get_raw_env, make_win_command
 
 if TYPE_CHECKING:
     from pyinfra.api.arguments import ConnectorArguments
@@ -196,10 +195,10 @@ class WinRMConnector(BaseConnector):
             _success_exit_codes Iterable[int]: List of exit codes to consider a success.
 
         Returns:
-            tuple: (exit_code, stdout, stderr)
-            stdout and stderr are both lists of strings from each buffer.
+            tuple: (bool, CommandOutput)
+            Bool indicating success and CommandOutput with stdout/stderr lines.
         """
-        env = arguments.pop("_env", {})
+        env = get_raw_env(arguments.pop("_env", None))
         shell_executable = arguments.pop("_shell_executable", None)
         success_exit_codes = arguments.pop("_success_exit_codes", None)
 
@@ -211,18 +210,19 @@ class WinRMConnector(BaseConnector):
         # * privilege & user escalation:
         # https://docs.pyinfra.com/en/3.x/arguments.html#privilege-user-escalation
 
+        raw_command = get_raw_command(command)
         command = make_win_command(command)
 
         logger.debug("Running command on %s: %s", self.host.name, command)
 
         if print_input:
-            click.echo("{0}>>> {1}".format(self.host.print_prefix, command), err=True)
+            echo("{0}>>> {1}".format(self.host.print_prefix, command), err=True)
 
         # get rid of leading/trailing quote
-        tmp_command = command.strip("'")
+        tmp_command = raw_command.strip("'")
 
         if print_output:
-            click.echo(
+            echo(
                 "{0}>>> {1}".format(self.host.print_prefix, command),
                 err=True,
             )
@@ -250,7 +250,7 @@ class WinRMConnector(BaseConnector):
         logger.debug("std_err:%s", std_err)
 
         if print_output:
-            click.echo(
+            echo(
                 "{0}>>> {1}".format(self.host.print_prefix, "\n".join(std_out)),
                 err=True,
             )
@@ -271,8 +271,7 @@ class WinRMConnector(BaseConnector):
         return status, combined_output
 
     def get_file(
-        state,
-        host,
+        self,
         remote_filename,
         filename_or_io,
         remote_temp_filename=None,
@@ -296,9 +295,9 @@ class WinRMConnector(BaseConnector):
                     "Set-Content" if i == 0 else "Add-Content",
                     remote_location,
                 )
-                status, _stdout, stderr = self.run_shell_command(ps)
+                status, output = self.run_shell_command(ps)
                 if status is False:
-                    logger.error("File upload error: {0}".format("\n".join(stderr)))
+                    logger.error("File upload error: {0}".format(output.stderr))
                     return False
 
         return True
@@ -332,7 +331,7 @@ class WinRMConnector(BaseConnector):
         command = "Move-Item -Path {0} -Destination {1} -Force".format(
             temp_file, remote_filename
         )
-        status, _, stderr = self.run_shell_command(
+        status, output = self.run_shell_command(
             command,
             print_output=print_output,
             print_input=print_input,
@@ -340,11 +339,11 @@ class WinRMConnector(BaseConnector):
         )
 
         if status is False:
-            logger.error("File upload error: {0}".format("\n".join(stderr)))
+            logger.error("File upload error: {0}".format(output.stderr))
             return False
 
         if print_output:
-            click.echo(
+            echo(
                 "{0}file uploaded: {1}".format(self.host.print_prefix, remote_filename),
                 err=True,
             )
